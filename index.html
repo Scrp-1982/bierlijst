@@ -481,6 +481,11 @@ body.has-tabbar .merge-bar { bottom: calc(66px + env(safe-area-inset-bottom, 0px
 .ai-row .ai-msg { flex: 1; min-width: 160px; }
 .input.ai-filled { background: #FFF8E1; border-color: #F0C24B; }
 @media (prefers-color-scheme: dark) { .input.ai-filled { background: #3A3218; } }
+.search-wrap { position: relative; flex: 1; min-width: 0; }
+.search-wrap .input { width: 100%; padding-right: 52px; }
+.search-scan { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--hop-soft); color: var(--hop); display: grid; place-items: center; cursor: pointer; }
+.search-scan svg { width: 22px; height: 22px; }
+.search-scan:hover { background: var(--hop); color: #fff; }
 .review-beer { display: flex; gap: 12px; align-items: center; }
 .review-beer h3 { margin: 0; }
 .review-photo { width: 72px; height: 72px; flex: none; padding: 0; border: 0; cursor: zoom-in; }
@@ -988,7 +993,7 @@ body.typing.has-tabbar { padding-bottom: 0; }
 const SUPABASE_URL = "https://pudgqufehuzfxqjbceys.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qZjWLWwVW_vyTIwFtawzCg_ohgpKmOv";
 
-const APP_VERSION = "2026-11-20.2";
+const APP_VERSION = "2026-11-29.1";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Openbare sleutel voor meldingen (de geheime helft staat alleen in Supabase)
 const VAPID_PUBLIC_KEY = "BGR6pIIsSfrnR_2S9IkofrMZ-j7-u0G0gYC2XPo4sj8V_E2pODcX2HxNRKLiUBS0R80C5Rrk6DDHBLEuenkv1d8";
@@ -4071,7 +4076,10 @@ async function renderDatabase() {
         ${state.me?.is_admin ? `<button class="btn ghost small" type="button" id="dbImport">Importeren (CSV)</button>` : ""}
       </div>
       <div class="filters">
-        <input class="input search" type="search" id="dbSearch" placeholder="Zoek op naam, brouwerij, stijl of omschrijving" aria-label="Zoeken">
+        <div class="search-wrap">
+          <input class="input search" type="search" id="dbSearch" placeholder="Zoek op naam, brouwerij, stijl of barcode" aria-label="Zoeken">
+          <button type="button" class="search-scan" id="dbScan" aria-label="Zoeken met de barcodescanner" title="Barcode scannen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button>
+        </div>
         <select class="input" id="dbFilter" aria-label="Filter">
           <option value="">Alle bieren</option>
           <option value="nocode">Zonder barcode</option>
@@ -4080,6 +4088,11 @@ async function renderDatabase() {
           <option value="new">Nog niet gedronken</option>
           ${state.me?.is_admin ? `<option value="review">Te controleren</option>` : ""}
         </select>
+      </div>
+      <div class="panel stack" id="dbScanBox" hidden>
+        <div id="reader" hidden></div>
+        <p class="muted small" id="scanMsg" hidden></p>
+        <button class="btn ghost small" type="button" id="scanBtn">Stoppen</button>
       </div>
       <div class="db-list" id="dbList"></div>
       <button class="btn ghost block" id="dbMore" type="button" hidden>Meer laden</button>
@@ -4118,7 +4131,13 @@ async function renderDatabase() {
     const q = $("#dbSearch").value.trim().replace(/[,()%*\\]/g, " ").trim();
     const filter = $("#dbFilter").value;
     let query = sb.from("beers").select("*").order("name");
-    if (q) query = withWords(query, q, ["name", "brewery", "style", "description", "country"]);
+    const digits = q.replace(/\s/g, "");
+    if (/^\d{4,14}$/.test(digits)) {
+      // Zoeken op (een deel van) een barcode
+      const { data: hits } = await sb.from("beer_barcodes").select("beer_id").like("code", `%${digits}%`).limit(50);
+      const ids = [...new Set((hits || []).map(h => h.beer_id))];
+      query = ids.length ? query.in("id", ids) : query.eq("id", "00000000-0000-0000-0000-000000000000");
+    } else if (q) query = withWords(query, q, ["name", "brewery", "style", "description", "country"]);
     if (filter === "nocode") query = query.is("barcode", null);
     if (filter === "nophoto") query = query.is("image_path", null);
     if (filter === "review") query = query.eq("reviewed", false);
@@ -4142,6 +4161,17 @@ async function renderDatabase() {
   };
   let t;
   $("#dbSearch").oninput = () => { clearTimeout(t); t = setTimeout(() => load(false), 300); };
+  // Scanknop in het zoekveld: barcode scannen en dat bier opzoeken
+  const closeScan = async () => { await stopScanner(); $("#dbScanBox").hidden = true; };
+  $("#dbScan").onclick = () => {
+    if (!$("#dbScanBox").hidden) return closeScan();
+    $("#dbScanBox").hidden = false;
+    startScan(async code => {
+      await closeScan();
+      $("#dbSearch").value = code;
+      load(false);
+    });
+  };
   $("#dbFilter").onchange = () => load(false);
   $("#dbMore").onclick = () => load(true);
   $("#dbExport").onclick = openExportDialog;
@@ -6842,7 +6872,11 @@ function postHtml(c) {
       </div>
       ${c.notes ? `<p class="post-notes">${esc(c.notes)}</p>` : ""}
       ${(c.flavors || []).length ? `<div class="flavor-tags">${c.flavors.map(f => `<span class="flavor">${esc(f)}</span>`).join("")}</div>` : ""}
-      ${c.photo_path ? `<button type="button" class="post-photo zoomable" data-zoom="${esc(photoUrl(c.photo_path))}" aria-label="Foto groot bekijken"><img src="${esc(photoUrl(c.photo_path))}" alt="Foto van ${esc(b.name || "het bier")}" loading="lazy"></button>` : ""}
+      ${(() => {
+        // Geen foto bij de check-in, maar wel een foto bij het bier dat deze gebruiker zelf heeft toegevoegd: die tonen
+        const ph = c.photo_path || (b.image_path && b.created_by === c.user_id ? b.image_path : null);
+        return ph ? `<button type="button" class="post-photo zoomable" data-zoom="${esc(photoUrl(ph))}" aria-label="Foto groot bekijken"><img src="${esc(photoUrl(ph))}" alt="Foto van ${esc(b.name || "het bier")}" loading="lazy"></button>` : "";
+      })()}
       ${cheerHtml(c, mine)}
       ${state.me?.is_admin && !mine ? `<div class="mod-row"><button type="button" class="btn ghost small" data-moderate="${c.id}">Beheer</button></div>` : ""}
       <div class="comments" ${feedState.open.has(c.id) ? "" : "hidden"}>
