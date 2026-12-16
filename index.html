@@ -993,7 +993,7 @@ body.typing.has-tabbar { padding-bottom: 0; }
 const SUPABASE_URL = "https://pudgqufehuzfxqjbceys.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qZjWLWwVW_vyTIwFtawzCg_ohgpKmOv";
 
-const APP_VERSION = "2026-11-29.1";
+const APP_VERSION = "2026-12-16.1";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Openbare sleutel voor meldingen (de geheime helft staat alleen in Supabase)
 const VAPID_PUBLIC_KEY = "BGR6pIIsSfrnR_2S9IkofrMZ-j7-u0G0gYC2XPo4sj8V_E2pODcX2HxNRKLiUBS0R80C5Rrk6DDHBLEuenkv1d8";
@@ -2003,10 +2003,12 @@ document.addEventListener("click", async e => {
   say("Even kijken…");
   try {
     const img = await aiImageFor(btn);
-    if (!img && !code) { say("Maak eerst een foto van het etiket."); return; }
+    const typedName = String(form.querySelector('[name="name"]')?.value || "").trim();
+    const typedBrewery = String(form.querySelector('[name="brewery"]')?.value || "").trim();
+    if (!img && !code && !typedName) { say("Vul eerst de naam in, of maak een foto van het etiket."); return; }
     const sug = await loadSuggestions().catch(() => ({ styles: [] }));
     const styles = [...new Set(["Pilsener", "Lager / Helles", "Blond", "Witbier/Weizen", "Tripel", "Dubbel", "Quadrupel", "IPA", "Double IPA", "NEIPA", "Pale Ale", "Saison", "Amber", "Bock", "Stout", "Imperial Stout", "Porter", "Kriek", "Geuze", "Sour", "Alcoholvrij", "Strong Ale", "Barleywine", ...(sug.styles || [])])];
-    const { data, error } = await sb.functions.invoke("label-ai", { body: { image: img ? await blobToBase64(img) : null, mime: "image/jpeg", barcode: code || null, styles } });
+    const { data, error } = await sb.functions.invoke("label-ai", { body: { image: img ? await blobToBase64(img) : null, mime: "image/jpeg", barcode: code || null, name: typedName || null, brewery: typedBrewery || null, styles } });
     if (error || data?.error) throw new Error(data?.error || error.message);
     let n = 0;
     const fill = (name, val) => {
@@ -4850,7 +4852,7 @@ const dupName = s => foldTxt(s).replace(/(\d)[.,](\d)/g, "$1$2").replace(/[^a-z0
 function dupCore(b) {
   const bt = new Set(dupBrew(b.brewery || "").split(" ").filter(Boolean));
   const toks = dupName(b.name).split(" ").filter(t => t && !bt.has(t) && !DUP_EXTRA.has(t));
-  return toks.join(" ");
+  return [...new Set(toks)].sort().join(" ");   // volgorde van de woorden maakt niet uit
 }
 function levRatio(a, b) {
   if (a === b) return 1;
