@@ -993,7 +993,7 @@ body.typing.has-tabbar { padding-bottom: 0; }
 const SUPABASE_URL = "https://pudgqufehuzfxqjbceys.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qZjWLWwVW_vyTIwFtawzCg_ohgpKmOv";
 
-const APP_VERSION = "2026-12-16.2";
+const APP_VERSION = "2026-12-16.3";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Openbare sleutel voor meldingen (de geheime helft staat alleen in Supabase)
 const VAPID_PUBLIC_KEY = "BGR6pIIsSfrnR_2S9IkofrMZ-j7-u0G0gYC2XPo4sj8V_E2pODcX2HxNRKLiUBS0R80C5Rrk6DDHBLEuenkv1d8";
@@ -6335,7 +6335,8 @@ async function renderProcess() {
       await done(`Samengevoegd met ${fields_name(patch, chosen)}${changed ? `, ${changed} ${changed === 1 ? "veld" : "velden"} bijgewerkt` : ""}${usePhoto ? ", met foto" : ""}`, usePhoto);
     } catch (ex) {
       toast(ex.message || String(ex));
-      btn.disabled = false;
+    } finally {
+      btn.disabled = false;   // ook na een geslaagde samenvoeging weer bruikbaar voor het volgende bier
     }
   };
   const fields_name = (patch, beer) => patch.name || beer.name;
