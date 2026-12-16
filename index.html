@@ -993,7 +993,7 @@ body.typing.has-tabbar { padding-bottom: 0; }
 const SUPABASE_URL = "https://pudgqufehuzfxqjbceys.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qZjWLWwVW_vyTIwFtawzCg_ohgpKmOv";
 
-const APP_VERSION = "2026-12-16.3";
+const APP_VERSION = "2026-12-16.4";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Openbare sleutel voor meldingen (de geheime helft staat alleen in Supabase)
 const VAPID_PUBLIC_KEY = "BGR6pIIsSfrnR_2S9IkofrMZ-j7-u0G0gYC2XPo4sj8V_E2pODcX2HxNRKLiUBS0R80C5Rrk6DDHBLEuenkv1d8";
@@ -1990,6 +1990,7 @@ async function invokeFn(name, opts) {
     } catch {}
     const st = res.error.context.status;
     if (st === 404) msg = `De functie “${name}” bestaat nog niet in Supabase (of heeft een andere naam).`;
+    if (st === 503 || /high demand|UNAVAILABLE|\b(429|503)\b/.test(msg)) return { data: null, error: { message: "De AI van Google heeft het nu te druk. Probeer het over een minuutje nog eens." } };
     return { data: null, error: { message: `${msg || res.error.message}${st ? ` (code ${st})` : ""}` } };
   }
   return res;
