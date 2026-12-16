@@ -993,7 +993,7 @@ body.typing.has-tabbar { padding-bottom: 0; }
 const SUPABASE_URL = "https://pudgqufehuzfxqjbceys.supabase.co";
 const SUPABASE_KEY = "sb_publishable_qZjWLWwVW_vyTIwFtawzCg_ohgpKmOv";
 
-const APP_VERSION = "2026-12-16.1";
+const APP_VERSION = "2026-12-16.2";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Openbare sleutel voor meldingen (de geheime helft staat alleen in Supabase)
 const VAPID_PUBLIC_KEY = "BGR6pIIsSfrnR_2S9IkofrMZ-j7-u0G0gYC2XPo4sj8V_E2pODcX2HxNRKLiUBS0R80C5Rrk6DDHBLEuenkv1d8";
@@ -1979,6 +1979,22 @@ function beerFields(b = {}, opts = {}) {
     ${(setTimeout(fillSuggestionLists), "")}`;
 }
 
+// Edge Function aanroepen en bij een fout de echte melding van de functie teruggeven
+async function invokeFn(name, opts) {
+  const res = await sb.functions.invoke(name, opts);
+  if (res.error && res.error.context && typeof res.error.context.text === "function") {
+    let msg = "";
+    try {
+      const t = await res.error.context.text();
+      try { const j = JSON.parse(t); msg = [j.error, j.detail].filter(Boolean).join(" – "); } catch { msg = t.slice(0, 300); }
+    } catch {}
+    const st = res.error.context.status;
+    if (st === 404) msg = `De functie “${name}” bestaat nog niet in Supabase (of heeft een andere naam).`;
+    return { data: null, error: { message: `${msg || res.error.message}${st ? ` (code ${st})` : ""}` } };
+  }
+  return res;
+}
+
 // ---------------------------------------------------------------------
 // Bier herkennen met AI (Gemini): vult alleen lege velden in
 // ---------------------------------------------------------------------
@@ -2008,7 +2024,7 @@ document.addEventListener("click", async e => {
     if (!img && !code && !typedName) { say("Vul eerst de naam in, of maak een foto van het etiket."); return; }
     const sug = await loadSuggestions().catch(() => ({ styles: [] }));
     const styles = [...new Set(["Pilsener", "Lager / Helles", "Blond", "Witbier/Weizen", "Tripel", "Dubbel", "Quadrupel", "IPA", "Double IPA", "NEIPA", "Pale Ale", "Saison", "Amber", "Bock", "Stout", "Imperial Stout", "Porter", "Kriek", "Geuze", "Sour", "Alcoholvrij", "Strong Ale", "Barleywine", ...(sug.styles || [])])];
-    const { data, error } = await sb.functions.invoke("label-ai", { body: { image: img ? await blobToBase64(img) : null, mime: "image/jpeg", barcode: code || null, name: typedName || null, brewery: typedBrewery || null, styles } });
+    const { data, error } = await invokeFn("label-ai", { body: { image: img ? await blobToBase64(img) : null, mime: "image/jpeg", barcode: code || null, name: typedName || null, brewery: typedBrewery || null, styles } });
     if (error || data?.error) throw new Error(data?.error || error.message);
     let n = 0;
     const fill = (name, val) => {
@@ -5058,7 +5074,7 @@ async function runDuplicateSearch() {
     for (let i = 0; i < plain.length; i += 40) {
       btn.textContent = `✨ AI kijkt mee… ${Math.min(i + 40, plain.length)} van ${plain.length}`;
       const part = plain.slice(i, i + 40);
-      const { data, error } = await sb.functions.invoke("ai-tools", { body: { action: "pairs", pairs: part.map(p => ({ id: String(p.i), a: pick(p.a), b: pick(p.b) })) } });
+      const { data, error } = await invokeFn("ai-tools", { body: { action: "pairs", pairs: part.map(p => ({ id: String(p.i), a: pick(p.a), b: pick(p.b) })) } });
       if (error || data?.error) { toast("AI lukte niet: " + (data?.error || error.message)); break; }
       for (const v of data.pairs || []) {
         const p = pairs[+v.id], el = document.querySelector(`[data-aiv="${v.id}"]`);
@@ -5199,7 +5215,7 @@ async function runBreweryCheck() {
   const groups = [];
   for (let i = 0; i < batches.length; i++) {
     out.innerHTML = `<p class="muted">${cnt.size} brouwerijnamen, ${cands.length} groepjes om te bekijken. AI aan het werk: deel ${i + 1} van ${batches.length}…</p><span class="bar"><span style="width:${Math.round(i / batches.length * 100)}%"></span></span>`;
-    const { data, error } = await sb.functions.invoke("ai-tools", { body: { action: "breweries", groups: batches[i] } });
+    const { data, error } = await invokeFn("ai-tools", { body: { action: "breweries", groups: batches[i] } });
     if (error || data?.error) { out.insertAdjacentHTML("beforeend", `<p class="error small">Deel ${i + 1} lukte niet: ${esc(data?.error || error.message)}</p>`); continue; }
     groups.push(...(data.groups || []));
   }
